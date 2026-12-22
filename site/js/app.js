@@ -30,6 +30,34 @@ function account() {
   $('#account').innerHTML = owner ? '<button class="link" data-do="logout">Logg ut</button>' : `<a class="small muted" href="${loginUrl()}">Logg inn</a>`;
 }
 
+// ---- Autolagring ----
+let rev = 0, saveTimer, chain = Promise.resolve(), saveError = '', conflict = false;
+const statusText = () => saveError || (dirty ? 'Lagrer …' : a?.published ? 'Lagret, synlig for alle' : 'Lagret som utkast');
+function showStatus() { const s = $('#status'); if (s) { s.textContent = statusText(); s.className = saveError ? 'small bad' : 'small muted'; } }
+function later(ms) { clearTimeout(saveTimer); saveTimer = setTimeout(() => (busy ? later(400) : persist().catch(() => {})), ms); }
+function touch() { dirty = true; rev++; if (!conflict) later(1200); showStatus(); }
+// Lagringer går alltid etter hverandre, så en gammel aldri kan overskrive en ny.
+const persist = () => { clearTimeout(saveTimer); return (chain = chain.catch(() => {}).then(saveNow)); };
+async function saveNow() {
+  const an = a, r0 = rev;
+  if (!an || !dirty) return;
+  const { published, updated, ...data } = an;
+  try {
+    const r = await call(`/api/analyses/${an.id}`, { method: 'PUT', body: { base: updated || null, published: !!published, summary: M.summaryOf(an, M.compute(an)), data } });
+    an.updated = r.updated;
+    if (a !== an) return;
+    saveError = '';
+    if (rev === r0) dirty = false; else later(1200);
+  } catch (e) {
+    if (a === an) {
+      saveError = `Ikke lagret. ${e.status === 401 ? 'Innloggingen er utløpt. Logg inn i en ny fane, så lagres det herfra.' : e.message}`;
+      conflict = e.status === 409;
+      if (![400, 409, 413].includes(e.status)) later(10000);
+    }
+    throw e;
+  } finally { showStatus(); }
+}
+
 // ---- Felter ----
 const inp = (path, type, val, { auto = false, cls = '', label = '' } = {}) => {
   if (!owner) return type === 'pct' ? pct(val) : type === 'mill' ? mill(val) : dec(val);
@@ -92,7 +120,7 @@ const create = (ticker) => guard(async () => {
     const an = M.newAnalysis(c, rate, today());
     priceCache = {};
     await loadPrices(an).catch((e) => toast(`Regnskapet er hentet, men ikke kursene: ${e.message}`, true));
-    a = an; dirty = true; tab = 'sum'; view = null;
+    a = an; touch(); tab = 'sum'; view = null;
     current = `#/a/${a.id}`; history.replaceState(null, '', current);
     render();
   } catch (e) { await overview(); throw e; }
@@ -115,7 +143,7 @@ function render() {
   document.title = `${c.name} · Aksjeanalyser`;
   const keep = document.activeElement?.dataset?.set, scrolls = [...app.querySelectorAll('[data-keep]')].map((e) => [e.dataset.keep, e.scrollLeft]);
   app.innerHTML = `<div class="head"><div><h1>${esc(c.name)}</h1><p class="muted" style="margin-top:4px">${esc([c.ticker, c.exchange, c.industry].filter(Boolean).join(' · '))}${a.notes.rec ? ` <span class="tag rec-${esc(a.notes.rec)}">${esc(a.notes.rec)}</span>` : ''} ${owner && !a.published ? '<span class="tag">Utkast</span>' : ''}</p></div>
-  ${owner ? `<div class="row"><span class="muted small">${dirty ? 'Ikke lagret' : 'Lagret'}</span><button data-do="refresh">Hent nye tall</button><button data-do="publish">${a.published ? 'Avpubliser' : 'Publiser'}</button><button class="primary" data-do="save" ${dirty ? '' : 'disabled'}>Lagre</button></div>` : ''}</div>
+  ${owner ? `<div class="row"><span id="status" role="status" class="small ${saveError ? 'bad' : 'muted'}">${esc(statusText())}</span><button data-do="refresh">Hent nye tall</button><button data-do="publish">${a.published ? 'Avpubliser' : 'Publiser'}</button><button class="danger" data-do="delete" data-id="${a.id}" data-name="${esc(c.name)}">Slett</button></div>` : ''}</div>
   <div class="hero"><div><div class="k">Verdi per aksje, vektet</div><div class="v">${money(x.weighted)} <small>${esc(cur)}</small></div><div class="small muted">${SCEN.map((k) => `${SCEN_NAME[k]} ${money(x.res[k].perShare)}`).join(' · ')}</div></div>
   <div><div class="k">Kurs ${date(c.priceDate)}</div><div class="v">${money(c.price)} <small>${esc(cur)}</small></div></div>
   <div><div class="k">Oppside</div><div class="v ${x.upside > 0 ? 'good' : 'bad'}">${signed(x.upside)}</div></div>
@@ -129,7 +157,7 @@ function render() {
       onEdit: (ch) => {
         const old = {};
         for (const [k, v] of Object.entries(ch)) { old[k] = a.sheet.edits[k]; if (v === undefined) delete a.sheet.edits[k]; else a.sheet.edits[k] = v; }
-        dirty = true; x = M.compute(a); queueMicrotask(updateAroundSheet);
+        touch(); x = M.compute(a); queueMicrotask(updateAroundSheet);
         return old;
       },
     });
@@ -257,16 +285,31 @@ function vMult() {
   const pv = M.peerValues(a), own = M.ownMultiples(a), cur = a.company.priceCurrency, f = (k, v) => mult(v);
   const row = (name, t, m, i) => `<tr><td>${esc(name)} <span class="muted small">${esc(t)}</span></td>${M.MULT.map(([k]) => `<td>${f(k, m[k])}</td>`).join('')}${owner ? `<td>${i == null ? '' : `<button class="link danger" data-unpeer="${i}">Fjern</button>`}</td>` : ''}</tr>`;
   return `<section class="sec"><h2>Multipler mot lignende selskaper</h2><p class="muted">Basert på siste tolv måneder. ${owner ? 'Velg 3 til 5 selskaper med lignende virksomhet, vekst og marginer. Da blir medianen til å stole på.' : ''}</p>
+  ${owner && a.peers.length < 5 ? `<div id="similar">${similarBox()}</div>` : ''}
   ${owner && a.peers.length < 5 ? '<div class="search" style="margin:0 0 18px"><input type="search" placeholder="Legg til selskap" aria-label="Legg til selskap" autocomplete="off"><div class="hits" hidden></div></div>' : ''}
   <div class="wrap"><table><thead><tr><th>Selskap</th>${M.MULT.map(([, n]) => `<th>${n}</th>`).join('')}${owner ? '<th></th>' : ''}</tr></thead><tbody>${row(a.company.name, a.company.ticker, own)}${a.peers.map((p, i) => row(p.name, p.ticker, M.multiplesOf(p), i)).join('')}
   ${a.peers.length ? `<tr class="tot"><td><b>Median, uten ${esc(a.company.name)}</b></td>${pv.map((p) => `<td><b>${mult(p.median)}</b></td>`).join('')}${owner ? '<td></td>' : ''}</tr><tr><td><b>Verdi per aksje, ${esc(cur)}</b></td>${pv.map((p) => `<td><b>${money(p.implied)}</b></td>`).join('')}${owner ? '<td></td>' : ''}</tr><tr><td>Mot dagens kurs</td>${pv.map((p) => `<td>${p.implied == null ? DASH : signed(p.implied / a.company.price - 1)}</td>`).join('')}${owner ? '<td></td>' : ''}</tr>` : ''}</tbody></table></div>${a.peers.length ? '' : '<p class="muted" style="margin-top:14px">Ingen selskaper å sammenligne med ennå.</p>'}</section>`;
+}
+const similarCache = {};
+function similarBox() {
+  const t = a.company.ticker, s = similarCache[t];
+  if (!s) {
+    similarCache[t] = { loading: true };
+    get('/api/similar', { ticker: t }).then((r) => { similarCache[t] = r; }, (e) => { similarCache[t] = { error: e.message }; })
+      .then(() => { const el = $('#similar'); if (el && a?.company.ticker === t) el.innerHTML = similarBox(); });
+  }
+  if (!s || s.loading) return '<p class="muted small">Finner lignende selskaper …</p>';
+  if (s.error) return `<p class="muted small">Fant ikke forslag: ${esc(s.error)}</p>`;
+  const has = new Set(a.peers.map((p) => p.ticker));
+  const list = (title, l) => { const v = l.filter((x) => !has.has(x.ticker)); return v.length ? `<div class="sugg"><span class="small muted">${esc(title)}</span>${v.map((x) => `<button data-addpeer="${esc(x.ticker)}" title="${esc(x.ticker)}">+ ${esc(x.name)}</button>`).join('')}</div>` : ''; };
+  return list(`Samme bransje (${s.industry})`, s.same) + (s.same.length < 5 ? list(`Samme sektor (${s.sector})`, s.near) : '') || '<p class="muted small">Ingen forslag for dette selskapet. Søk dem opp selv.</p>';
 }
 const addPeer = (t) => guard(async () => {
   if (t === a.company.ticker || a.peers.some((p) => p.ticker === t)) throw Object.assign(new Error('Selskapet er allerede med.'), { status: 400 });
   const c = await get('/api/company', { ticker: t });
   const last = Object.entries(c.years).at(-1);
   a.peers.push({ ticker: c.ticker, name: c.name, price: c.price, priceCurrency: c.priceCurrency, priceDate: c.priceDate, finCurrency: c.finCurrency, fx: c.fx, latest: c.latest, ttm: c.ttm, years: { [last[0]]: last[1] } });
-  dirty = true; render();
+  touch(); render();
 });
 
 // ---- Endringer ----
@@ -291,33 +334,31 @@ async function setValue(path, v) {
   if (keys[0] === 'scen') a.touched[keys[1]] = true;
   if (['n', 'overrides'].includes(keys[0]) && !a.touched.base) a.scen.base = M.defaultBase(a);
   if (['n', 'overrides'].includes(keys[0]) || keys[1] === 'base') M.refreshScenarios(a);
-  dirty = true;
+  touch();
   if (prev) await guard(async () => { try { await loadPrices(a); } catch (e) { a.sheet = prev; render(); throw e; } });
-  if (keys[0] === 'notes' && k !== 'rec') { const b = $('[data-do=save]'); if (b) { b.disabled = false; $('.head .row .small').textContent = 'Ikke lagret'; } return; }
+  if (keys[0] === 'notes' && k !== 'rec') return;
   render();
 }
-const save = async () => {
-  const { published, updated, ...data } = a;
-  const r = await call(`/api/analyses/${a.id}`, { method: 'PUT', body: { published: !!published, summary: M.summaryOf(a, M.compute(a)), data } });
-  a.updated = r.updated; dirty = false; render();
-};
 const ACTIONS = {
-  logout() { if (dirty && !confirm('Du har endringer som ikke er lagret. Vil du logge ut likevel?')) return; logout(); dirty = false; location.hash = '#/'; location.reload(); },
-  save: () => guard(async () => { await save(); toast(a.published ? 'Lagret. Endringene er synlige for alle.' : 'Lagret som utkast.'); }),
-  publish: () => guard(async () => { a.published = !a.published; try { await save(); toast(a.published ? 'Publisert. Alle med lenken kan se analysen.' : 'Analysen er skjult for andre.'); } catch (e) { a.published = !a.published; throw e; } }),
+  logout: () => guard(async () => { if (dirty) await persist().catch(() => {}); if (dirty && !confirm('Du har endringer som ikke er lagret. Vil du logge ut likevel?')) return; logout(); dirty = false; location.hash = '#/'; location.reload(); }),
+  publish: () => guard(async () => { a.published = !a.published; touch(); try { await persist(); toast(a.published ? 'Publisert. Alle med lenken kan se analysen, også endringer du gjør senere.' : 'Analysen er skjult for andre.'); } catch (e) { a.published = !a.published; throw e; } finally { render(); } }),
   refresh: () => guard(async () => {
     const c = await fetchCompany(a.company.ticker, a.company);
     const rate = await get('/api/rate', { currency: c.finCurrency }).catch(() => a.rate);
     a.company = c; a.rate = rate; priceCache = {};
     await loadPrices(a).catch((e) => toast(`Kursene i regnearket ble ikke oppdatert: ${e.message}`, true));
     if (!a.touched.base) a.scen.base = M.defaultBase(a);
-    M.refreshScenarios(a); dirty = true; render(); toast('Regnskap og kurser er oppdatert. Antakelsene du har skrevet inn, er beholdt.');
+    M.refreshScenarios(a); touch(); render(); toast('Regnskap og kurser er oppdatert. Antakelsene du har skrevet inn, er beholdt.');
   }),
-  addyear() { const h = M.historyOf(a), y = h[0].year - 1; const v = prompt(`Omsetning i ${y}, i mill. ${a.company.finCurrency}`); if (!v) return; const n = parse('mill', v); if (!(n > 0)) return toast('Skriv omsetningen som et tall.', true); a.overrides.years[y] = { revenue: n, end: M.shiftYear(h[0].end, -1) }; if (!a.touched.base) a.scen.base = M.defaultBase(a); M.refreshScenarios(a); dirty = true; render(); },
-  rederive() { a.touched[a.active] = false; M.refreshScenarios(a); dirty = true; render(); },
-  resetbase() { a.touched.base = false; a.scen.base = M.defaultBase(a); M.refreshScenarios(a); dirty = true; render(); },
-  resetsheet() { if (!Object.keys(a.sheet.edits).length || !confirm('Vil du fjerne alt du har skrevet i regnearket?')) return; a.sheet.edits = {}; view = null; dirty = true; render(); },
-  delete: (b) => { if (confirm(`Vil du slette analysen av ${b.dataset.name}? Den kan ikke hentes tilbake.`)) guard(async () => { await call(`/api/analyses/${b.dataset.id}`, { method: 'DELETE' }); await overview(); toast('Slettet.'); }); },
+  addyear() { const h = M.historyOf(a), y = h[0].year - 1; const v = prompt(`Omsetning i ${y}, i mill. ${a.company.finCurrency}`); if (!v) return; const n = parse('mill', v); if (!(n > 0)) return toast('Skriv omsetningen som et tall.', true); a.overrides.years[y] = { revenue: n, end: M.shiftYear(h[0].end, -1) }; if (!a.touched.base) a.scen.base = M.defaultBase(a); M.refreshScenarios(a); touch(); render(); },
+  rederive() { a.touched[a.active] = false; M.refreshScenarios(a); touch(); render(); },
+  resetbase() { a.touched.base = false; a.scen.base = M.defaultBase(a); M.refreshScenarios(a); touch(); render(); },
+  resetsheet() { if (!Object.keys(a.sheet.edits).length || !confirm('Vil du fjerne alt du har skrevet i regnearket?')) return; a.sheet.edits = {}; view = null; touch(); render(); },
+  delete: (b) => { if (confirm(`Vil du slette analysen av ${b.dataset.name}? Den kan ikke hentes tilbake.`)) guard(async () => {
+    clearTimeout(saveTimer); await chain.catch(() => {}); clearTimeout(saveTimer);
+    await call(`/api/analyses/${b.dataset.id}`, { method: 'DELETE' });
+    dirty = false; saveError = ''; current = '#/'; history.replaceState(null, '', current); await overview(); toast('Slettet.');
+  }); },
 };
 app.addEventListener('focusin', (e) => { const m = /^scen\.\w+\.(\w+)\.(\d+)$/.exec(e.target.dataset?.set || ''); if (m) lastCell[m[1]] = +m[2]; });
 app.addEventListener('change', (e) => {
@@ -327,7 +368,7 @@ app.addEventListener('change', (e) => {
     if (!k) return;
     if (!fin(x.sheet.at(cell))) return toast(`Celle ${cell} inneholder ikke et tall.`, true);
     if (cell !== LINKS[k]) view.apply({ [LINKS[k]]: `=${cell}` });
-    a.wacc[k] = null; dirty = true; render(); return toast(`${cell} er koblet til WACC.`);
+    a.wacc[k] = null; touch(); render(); return toast(`${cell} er koblet til WACC.`);
   }
   if (!t.dataset.set) return;
   const type = t.dataset.type;
@@ -346,14 +387,16 @@ document.addEventListener('click', (e) => {
   if (d.do) return ACTIONS[d.do](b);
   if (d.open) { if (!e.target.closest('a')) location.hash = `#/a/${d.open}`; return; }
   if (d.tab) { tab = d.tab; return render(); }
-  if (d.seg) { a[d.seg] = d.v; if (d.seg === 'mode' && owner) dirty = true; return render(); }
-  if (d.relink) { a.wacc[d.relink] = null; dirty = true; return render(); }
-  if (d.unpeer) { a.peers.splice(+d.unpeer, 1); dirty = true; return render(); }
-  if (d.fill) { const arr = a.scen[a.active][d.fill], i = lastCell[d.fill] ?? 0; arr.fill(arr[i], i); a.touched[a.active] = true; if (a.active === 'base') M.refreshScenarios(a); dirty = true; return render(); }
+  if (d.seg) { a[d.seg] = d.v; if (d.seg === 'mode' && owner) touch(); return render(); }
+  if (d.relink) { a.wacc[d.relink] = null; touch(); return render(); }
+  if (d.addpeer) return addPeer(d.addpeer);
+  if (d.unpeer) { a.peers.splice(+d.unpeer, 1); touch(); return render(); }
+  if (d.fill) { const arr = a.scen[a.active][d.fill], i = lastCell[d.fill] ?? 0; arr.fill(arr[i], i); a.touched[a.active] = true; if (a.active === 'base') M.refreshScenarios(a); touch(); return render(); }
 });
 const tip = $('#tip');
 const showTip = (e) => { const t = e.target.closest?.('[data-tip]'); if (!t) { tip.hidden = true; return; } tip.textContent = t.dataset.tip; tip.hidden = false; const r = t.getBoundingClientRect(), px = e.clientX ?? r.left + r.width / 2, py = e.clientY ?? r.top; tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, px - tip.offsetWidth / 2)) + 'px'; tip.style.top = Math.max(8, py - tip.offsetHeight - 12) + 'px'; };
 document.addEventListener('mousemove', showTip); document.addEventListener('focusin', showTip);
+document.addEventListener('visibilitychange', () => { if (document.hidden && dirty && !busy) persist().catch(() => {}); });
 addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (a && tab === 'sum' && document.activeElement?.tagName !== 'TEXTAREA') render(); }, 150); });
 
@@ -361,8 +404,9 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
 async function route() {
   const id = /^#\/a\/([0-9a-f-]{36})$/.exec(location.hash)?.[1];
   if (id && a?.id === id) return;
+  if (dirty) await persist().catch(() => {});
   if (dirty && !confirm('Du har endringer som ikke er lagret. Vil du forlate analysen?')) { history.replaceState(null, '', current); return; }
-  dirty = false; current = location.hash;
+  clearTimeout(saveTimer); dirty = conflict = false; saveError = ''; current = location.hash;
   try {
     if (!id) return await overview();
     app.innerHTML = '<p class="muted pad">Laster …</p>';

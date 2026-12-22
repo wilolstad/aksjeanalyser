@@ -1,5 +1,5 @@
 import { login, callback, isOwner } from './auth.js';
-import { company, prices, search, SourceError } from './yahoo.js';
+import { company, prices, search, similar, SourceError } from './yahoo.js';
 import { history } from './sec.js';
 import { rate } from './rates.js';
 
@@ -38,6 +38,11 @@ async function route(request, env) {
       let b;
       try { b = JSON.parse(text); } catch { return [400, { error: 'Ugyldig innhold.' }]; }
       if (!b?.data || typeof b.data !== 'object' || b.data.id !== id || !b.summary) return [400, { error: 'Ugyldig innhold.' }];
+      // Autolagring fra en gammel fane skal verken overskrive nyere endringer eller gjenopprette noe som er slettet.
+      if (b.base) {
+        const row = await env.DB.prepare('SELECT updated FROM analyses WHERE id = ?').bind(id).first();
+        if (row?.updated !== b.base) return [409, { error: row ? 'Analysen er endret i et annet vindu. Last siden på nytt for å se den nyeste.' : 'Analysen er slettet i et annet vindu.' }];
+      }
       const updated = new Date().toISOString();
       await env.DB.prepare('INSERT INTO analyses (id, published, summary, data, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET published = excluded.published, summary = excluded.summary, data = excluded.data, updated = excluded.updated')
         .bind(id, b.published === true ? 1 : 0, JSON.stringify(b.summary), JSON.stringify(b.data), updated).run();
@@ -49,9 +54,10 @@ async function route(request, env) {
     }
   }
 
-  if (/^\/api\/(search|company|history|prices|rate)$/.test(p) && method === 'GET') {
+  if (/^\/api\/(search|similar|company|history|prices|rate)$/.test(p) && method === 'GET') {
     if (!owner) return deny();
     if (p === '/api/search') return [200, q('q') ? await search(q('q').slice(0, 60)) : []];
+    if (p === '/api/similar') return [200, await similar(ticker())];
     if (p === '/api/company') return [200, await company(ticker())];
     if (p === '/api/prices') return [200, await prices(ticker())];
     if (p === '/api/rate') return [200, await rate(q('currency').slice(0, 3).toUpperCase())];

@@ -15,7 +15,7 @@ const doc = (published) => ({ published, summary: { name: 'Test' }, data: { id, 
 const token = await sessionToken(env);
 
 test('besøkende kan verken lagre, slette eller hente data', async () => {
-  for (const [m, p] of [['PUT', `/api/analyses/${id}`], ['DELETE', `/api/analyses/${id}`], ['GET', '/api/company?ticker=AAPL'], ['GET', '/api/search?q=a'], ['GET', '/api/prices?ticker=AAPL'], ['GET', '/api/history?ticker=AAPL'], ['GET', '/api/rate?currency=USD']])
+  for (const [m, p] of [['PUT', `/api/analyses/${id}`], ['DELETE', `/api/analyses/${id}`], ['GET', '/api/company?ticker=AAPL'], ['GET', '/api/search?q=a'], ['GET', '/api/similar?ticker=AAPL'], ['GET', '/api/prices?ticker=AAPL'], ['GET', '/api/history?ticker=AAPL'], ['GET', '/api/rate?currency=USD']])
     assert.equal((await call(m, p, { body: m === 'PUT' ? doc(true) : undefined }))[0], 401, `${m} ${p}`);
 });
 test('forfalskede, utløpte og feil type token avvises', async () => {
@@ -50,4 +50,33 @@ test('den offentlige siden kan ikke sende innlogging eller lagre på tvers av ad
   const r = await worker.fetch(new Request(`https://api.test/api/analyses/${id}`, { method: 'OPTIONS', headers: { Origin: 'https://eier.github.io', 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization' } }), env);
   assert.equal(r.headers.get('Access-Control-Allow-Headers'), null);
   assert.equal(r.headers.get('Access-Control-Allow-Methods'), 'GET');
+});
+
+test('en gammel fane kan ikke overskrive nyere endringer eller gjenopprette en slettet analyse', async () => {
+  const nid = '22222222-2222-4333-8444-555555555555';
+  const put = (base, x) => call('PUT', `/api/analyses/${nid}`, { token, body: { base, published: false, summary: { name: 'T' }, data: { id: nid, x } } });
+  const first = (await put(null, 1))[1].updated;
+  await new Promise((r) => setTimeout(r, 5));
+  const second = await put(first, 2);
+  assert.equal(second[0], 200);
+  assert.equal((await put(first, 3))[0], 409);
+  assert.equal((await call('GET', `/api/analyses/${nid}`, { token }))[1].x, 2);
+  await call('DELETE', `/api/analyses/${nid}`, { token });
+  assert.equal((await put(second[1].updated, 4))[0], 409);
+  assert.equal((await call('GET', `/api/analyses/${nid}`, { token }))[0], 404);
+});
+test('forslag til lignende selskaper siles på bransje og tar ikke med selskapet selv', async (t) => {
+  const { similar } = await import('../worker/src/yahoo.js');
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const Q = { 'EQNR.OL': ['Equinor ASA', 'Energy', 'Integrated'], EQNR: ['Equinor ASA', 'Energy', 'Integrated'], SHEL: ['Shell plc', 'Energy', 'Integrated'], 'SHEL.L': ['Shell plc', 'Energy', 'Integrated'], 'AKRBP.OL': ['Aker BP ASA', 'Energy', 'E&P'], 'DNB.OL': ['DNB Bank ASA', 'Financial Services', 'Banks'] };
+  const quote = (s) => ({ symbol: s, quoteType: 'EQUITY', longname: Q[s][0], sector: Q[s][1], industry: Q[s][2] });
+  globalThis.fetch = async (u) => {
+    const url = new URL(u), q = url.searchParams.get('q');
+    if (url.pathname.includes('recommendations')) return new Response(JSON.stringify({ finance: { result: [{ recommendedSymbols: (url.pathname.endsWith('EQNR.OL') ? ['DNB.OL', 'AKRBP.OL', 'EQNR'] : ['SHEL', 'SHEL.L']).map((symbol) => ({ symbol })) }] } }));
+    return new Response(JSON.stringify({ quotes: q === 'Equinor ASA' ? ['EQNR.OL', 'EQNR'].map(quote) : Q[q] ? [quote(q)] : [] }));
+  };
+  const r = await similar('EQNR.OL');
+  assert.deepEqual(r.same.map((x) => x.ticker), ['SHEL']);
+  assert.deepEqual(r.near.map((x) => x.ticker), ['AKRBP.OL']);
 });

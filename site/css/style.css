@@ -38,3 +38,8 @@ input, select, textarea { font: inherit; color: var(--ink); border: 1px solid #c
 .g-t { text-overflow: ellipsis; } .g-n { text-align: right; } .g-i { color: var(--input); } .g-e { color: var(--bad); text-align: center; } .g-b { font-weight: 650; } .g-s { background: #e6f0fd; } .g-on { box-shadow: inset 0 0 0 2px var(--act); } .g-edit { position: absolute; height: 26px; z-index: 5; font: 13px var(--num); padding: 0 6px; border: 2px solid var(--act); border-radius: 0; } .g-foot { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 13px; } .g-stat { font-weight: 600; min-height: 20px; white-space: pre; }
 @media (max-width: 900px) { .bar { position: static; } .ff-row { height: 44px; line-height: 1.25; } .ff-foot { height: 24px; } main { padding: 20px 16px 48px; } .top { padding: 0 16px; } .cols, .rv { grid-template-columns: 1fr; } .hero { grid-template-columns: 1fr 1fr; } .hero > div { padding-left: 0; border-left: 0; } .hero .v { font-size: 24px; } .ff-row { grid-template-columns: 96px 48px 1fr 48px; gap: 6px; font-size: 13px; } .sheet-t th:first-child, .sheet-t td:first-child { min-width: 150px; white-space: normal; } }
 @media print { .top, .bar, .foot, button { display: none; } }
+
+.sugg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.sugg>span{flex-basis:100%}
+.sugg button{font-size:13px;padding:5px 10px}
+button.danger{color:var(--bad,#b42318)}

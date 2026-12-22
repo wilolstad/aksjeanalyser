@@ -110,6 +110,33 @@ export async function search(q) {
     .map((x) => ({ ticker: x.symbol, name: x.longname || x.shortname || x.symbol, exchange: x.exchDisp || x.exchange, sector: x.sector, industry: x.industry }));
 }
 
+// Forslag til sammenlignbare selskaper. Yahoo gir «andre ser også på», som blander bransjer,
+// så hver kandidat slås opp og beholdes bare hvis bransjen eller sektoren er den samme.
+const nameKey = (s) => String(s || '').toUpperCase().replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).join(' ');
+const WEEK = 7 * 86400;
+const lookup = async (t) => {
+  const j = await getJson(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(t)}&quotesCount=4&newsCount=0`, WEEK);
+  const x = (j.quotes || []).find((q) => q.symbol === t && q.quoteType === 'EQUITY');
+  return x ? { ticker: t, name: x.longname || x.shortname || t, sector: x.sector, industry: x.industry } : null;
+};
+const alsoWatched = async (t) => {
+  const j = await getJson(`https://query1.finance.yahoo.com/v6/finance/recommendationsbysymbol/${encodeURIComponent(t)}?count=20`, 86400);
+  return (j.finance?.result?.[0]?.recommendedSymbols || []).map((x) => x.symbol);
+};
+export async function similar(ticker) {
+  const own = await lookup(ticker);
+  if (!own?.sector) return { industry: null, sector: null, same: [], near: [] };
+  const key = nameKey(own.name);
+  // Noteringen i USA gir ofte internasjonale konkurrenter, den lokale gir naboer på samme børs.
+  const others = (await search(own.name).catch(() => [])).filter((x) => x.ticker !== ticker && nameKey(x.name) === key)
+    .map((x) => x.ticker).sort((a, b) => a.includes('.') - b.includes('.')).slice(0, 1);
+  const lists = await Promise.all([alsoWatched(ticker), ...others.map((t) => alsoWatched(t).catch(() => []))]);
+  const found = await Promise.all([...new Set(lists.flat())].filter((t) => t !== ticker).slice(0, 40).map((t) => lookup(t).catch(() => null)));
+  const seen = new Set([key]), uniq = found.filter((x) => x && !seen.has(nameKey(x.name)) && seen.add(nameKey(x.name)));
+  const pick = (f) => uniq.filter(f).slice(0, 8).map(({ ticker: t, name }) => ({ ticker: t, name }));
+  return { industry: own.industry, sector: own.sector, same: pick((x) => x.industry === own.industry), near: pick((x) => x.sector === own.sector && x.industry !== own.industry) };
+}
+
 export async function company(ticker) {
   const types = Object.values(FIELDS).flat().map((n) => 'annual' + n);
   for (const f of FLOW) types.push(...FIELDS[f].map((n) => 'trailing' + n));
