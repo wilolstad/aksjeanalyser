@@ -42,6 +42,12 @@ test('bare siden selv får lese svarene fra nettleseren', async () => assert.equ
 test('GitHub-innlogging: riktig konto slipper inn, andre ikke', async () => {
   const state = await signToken({ kind: 'state', nonce: 'n1', exp: Date.now() + 1e5 }, env.SESSION_SECRET);
   const run = (uid, cookie = 'oauth_nonce=n1') => callback(new Request(`https://api.test/auth/callback?code=k&state=${state}`, { headers: { Cookie: cookie } }), env, async (u) => new Response(JSON.stringify(String(u).includes('access_token') ? { access_token: 't' } : { id: uid })));
-  const ok = await run(42); assert.equal(ok.status, 302); assert.match(ok.headers.get('Location'), /^https:\/\/eier\.github\.io\/aksjeanalyser\/#token=/);
+  const ok = await run(42); assert.equal(ok.status, 302); assert.match(ok.headers.get('Location'), /^https:\/\/api\.test\/#token=/);
   assert.equal((await run(43)).status, 403); assert.equal((await run(42, 'oauth_nonce=feil')).status, 400); assert.equal((await run(42, '')).status, 400);
+});
+
+test('den offentlige siden kan ikke sende innlogging eller lagre på tvers av adresser', async () => {
+  const r = await worker.fetch(new Request(`https://api.test/api/analyses/${id}`, { method: 'OPTIONS', headers: { Origin: 'https://eier.github.io', 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization' } }), env);
+  assert.equal(r.headers.get('Access-Control-Allow-Headers'), null);
+  assert.equal(r.headers.get('Access-Control-Allow-Methods'), 'GET');
 });

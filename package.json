@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --disable-warning=ExperimentalWarning scripts/dev-server.mjs",
+    "tickers": "node scripts/update-tickers.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },
   "engines": { "node": ">=22.13" }

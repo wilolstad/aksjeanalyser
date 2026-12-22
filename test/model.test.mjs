@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newAnalysis, compute, historyOf, mergeHistory, multiplesOf, peerValues, checksOf, deriveScenario, shiftYear, bridgeOf, summaryOf, waccOf } from '../site/js/model.js';
 import { buildYears, adrRatio, fiscalYear, normCurrency } from '../worker/src/yahoo.js';
-import { annualValues, findCik } from '../worker/src/sec.js';
+import { annualValues, findCik, tickerList } from '../worker/src/sec.js';
 
 const near = (a, b, t = 1e-6) => assert.ok(Math.abs(a - b) <= t * Math.max(1, Math.abs(b)), `${a} er ikke ${b}`);
 const yr = (y, revenue) => ({ end: `${y}-12-31`, revenue, ebit: revenue * 0.2, da: revenue * 0.05, capex: revenue * 0.06, cfo: revenue * 0.2, pretax: revenue * 0.2, tax: revenue * 0.05, interest: 10, netIncome: revenue * 0.15, nwc: revenue * 0.1, totalDebt: 200, sbc: 5 });
@@ -65,7 +65,7 @@ test('SEC: bare hele år, og nyeste innlevering vinner', () => {
   assert.deepEqual(annualValues({ units: { USD: [u(), u({ filed: '2026-02-01', val: 2 }), u({ start: '2024-10-01', val: 9 }), u({ form: '10-Q', filed: '2027-01-01', val: 9 })] } }, 'USD'), [{ end: '2024-12-31', v: 2 }]);
 });
 test('SEC: utenlandsk ticker må ha samme selskapsnavn', () => {
-  const t = '{"0":{"cik_str":1140625,"ticker":"EQNR","title":"EQUINOR ASA"},"1":{"cik_str":5,"ticker":"KOG","title":"Kodiak Oil"}}';
+  const t = tickerList({"0":{"cik_str":1140625,"ticker":"EQNR","title":"EQUINOR ASA"},"1":{"cik_str":5,"ticker":"KOG","title":"Kodiak Oil"}});
   assert.equal(findCik(t, 'EQNR.OL', 'Equinor ASA'), '0001140625'); assert.equal(findCik(t, 'KOG.OL', 'Kongsberg Gruppen'), null); assert.equal(findCik(t, 'KOG', ''), '0000000005');
 });
 test('år kan flyttes over skuddår', () => { assert.equal(shiftYear('2024-02-29', 1), '2025-02-28'); assert.equal(shiftYear('2025-09-30', 2), '2027-09-30'); });

@@ -1,7 +1,10 @@
 // Tiårs statsrente i valutaen regnskapet føres i.
 import { SourceError } from './yahoo.js';
-const get = async (u) => {
-  const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(12000), cf: { cacheTtl: 21600, cacheEverything: true } });
+const get = async (u, headers = {}) => {
+  let r;
+  try {
+    r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0', ...headers }, signal: AbortSignal.timeout(12000), cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 21600, '300-599': 0 } } });
+  } catch { throw new SourceError('Rentekilden svarte ikke.', 504); }
   if (!r.ok) throw new SourceError(`Rentekilden svarte med feil ${r.status}.`);
   return r;
 };
@@ -15,8 +18,8 @@ const SRC = {
     return { rate: +row.at(-1) / 100, date: row.at(-2), source: 'Norge 10 år (Norges Bank)' };
   },
   EUR: async () => {
-    const [h, d] = (await (await get('https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?format=csvdata&lastNObservations=1')).text()).trim().split('\n').map((l) => l.split(','));
-    return { rate: +d[h.indexOf('OBS_VALUE')] / 100, date: d[h.indexOf('TIME_PERIOD')], source: 'Eurosonen AAA 10 år (ESB)' };
+    const [h, d] = (await (await get('https://api.statistiken.bundesbank.de/rest/data/BBSIS/D.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A?lastNObservations=1', { Accept: 'application/vnd.sdmx.data+csv' })).text()).trim().split(/\r?\n/).map((l) => l.split(';'));
+    return { rate: +d[h.indexOf('OBS_VALUE')] / 100, date: d[h.indexOf('TIME_PERIOD')], source: 'Tyskland 10 år (Bundesbank)' };
   },
   SEK: async () => {
     const j = await (await get('https://api.riksbank.se/swea/v1/Observations/Latest/SEGVB10YC')).json();
@@ -24,6 +27,20 @@ const SRC = {
   },
 };
 SRC.DKK = async () => { const r = await SRC.EUR(); return { ...r, source: r.source + ', brukt for DKK siden kronen er låst til euro' }; };
+
+// Valutaer uten egen kilde over: OECDs tiårsrenter. Månedssnitt, siste publiserte måned.
+const OECD = { GBP: ['GBR', 'Storbritannia'], JPY: ['JPN', 'Japan'], CHF: ['CHE', 'Sveits'], CAD: ['CAN', 'Canada'], AUD: ['AUS', 'Australia'], NZD: ['NZL', 'New Zealand'], KRW: ['KOR', 'Sør-Korea'], PLN: ['POL', 'Polen'], ILS: ['ISR', 'Israel'], ZAR: ['ZAF', 'Sør-Afrika'], MXN: ['MEX', 'Mexico'] };
+for (const [currency, [code, land]] of Object.entries(OECD)) {
+  SRC[currency] = async () => {
+    const from = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 7);
+    const url = `https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_FINMARK,4.0/${code}.M.IRLT.PA.....?startPeriod=${from}&dimensionAtObservation=AllDimensions&format=csvfile`;
+    const [h, ...rows] = (await (await get(url)).text()).trim().split(/\r?\n/).map((l) => l.split(','));
+    const t = h.indexOf('TIME_PERIOD'), v = h.indexOf('OBS_VALUE');
+    const last = rows.filter((x) => /^\d{4}-\d\d$/.test(x[t]) && Number.isFinite(parseFloat(x[v]))).sort((a, b) => a[t].localeCompare(b[t])).at(-1);
+    if (!last) throw new SourceError('Fant ingen rente hos OECD.');
+    return { rate: parseFloat(last[v]) / 100, date: `${last[t]}-01`, source: `${land} 10 år, månedssnitt (OECD)` };
+  };
+}
 
 export async function rate(currency) {
   if (SRC[currency]) {

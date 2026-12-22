@@ -69,7 +69,8 @@ export default {
     const headers = {
       'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       'Access-Control-Allow-Origin': origin, Vary: 'Origin',
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS', 'Access-Control-Max-Age': '86400',
+      // Den offentlige siden får bare lese. Innlogging og lagring virker bare fra serverens egen adresse.
+      'Access-Control-Allow-Methods': 'GET',
     };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     let status, body;

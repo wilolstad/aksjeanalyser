@@ -7,7 +7,7 @@ export class SourceError extends Error {
 async function getJson(url, ttl = 3600) {
   let r;
   try {
-    r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000), cf: { cacheTtl: ttl, cacheEverything: true } });
+    r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000), cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '300-599': 0 } } });
   } catch {
     throw new SourceError('Yahoo svarte ikke. Prøv igjen om litt.', 504);
   }

@@ -32,6 +32,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 
 http.createServer(async (req, res) => {
   try {
+    if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) { res.writeHead(403); return res.end(); }
     const url = new URL(req.url, env.SITE_URL);
     if (url.pathname === '/auth/dev') {
       res.writeHead(302, { Location: `/#token=${await sessionToken(env)}` });

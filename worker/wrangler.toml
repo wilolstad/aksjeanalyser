@@ -1,6 +1,11 @@
 name = "aksjeanalyser"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
+preview_urls = false
+
+# Samme side som på GitHub Pages, men på en egen adresse der eieren kan logge inn og redigere.
+[assets]
+directory = "../site"
 
 [vars]
 SITE_URL = "https://wilolstad.github.io/aksjeanalyser/"
@@ -9,4 +14,4 @@ OWNER_ID = "130971629" # GitHub-kontoen wilolstad
 [[d1_databases]]
 binding = "DB"
 database_name = "aksjeanalyser"
-database_id = "FYLL_INN"
+database_id = "897a9c0c-5a70-4e52-8c33-a090e76b6aa1"

@@ -67,6 +67,10 @@ export async function callback(request, env, fetcher = fetch) {
     headers: { Authorization: `Bearer ${tok.access_token}`, 'User-Agent': 'aksjeanalyser' },
   })).json();
   if (!env.OWNER_ID || String(user.id) !== String(env.OWNER_ID)) return page('Denne kontoen har ikke tilgang til å redigere.', 403);
+  // Tilbake til serverens egen adresse, aldri til github.io: der deler alle sidene til en konto samme lagring i nettleseren.
   // Fragmentet (#) sendes aldri til noen server.
-  return new Response(null, { status: 302, headers: { Location: `${env.SITE_URL}#token=${await sessionToken(env)}` } });
+  return new Response(null, {
+    status: 302,
+    headers: { Location: `${new URL('/', request.url).href}#token=${await sessionToken(env)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Set-Cookie': 'oauth_nonce=; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0' },
+  });
 }

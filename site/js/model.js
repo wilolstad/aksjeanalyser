@@ -233,6 +233,7 @@ export function checksOf(a, x) {
   for (const t of c.warnings || []) add('warn', t);
   if (c.historyError) add('warn', `Eldre regnskap ble ikke hentet: ${c.historyError} Prøv «Hent nye tall» om noen minutter.`);
   else if (!c.usedSec) add('info', 'Regnskapet dekker bare årene Yahoo har. Eldre år kan legges inn under Regnskap.');
+  if (!a.rate) add('warn', `Klarte ikke å hente statsrenten for ${c.finCurrency}. 4 % er brukt i stedet. Skriv inn riktig risikofri rente under Avkastningskrav.`);
   if (a.rate && !a.rate.exact) add('warn', `Fant ingen statsrente for ${c.finCurrency}. Amerikansk rente er brukt. Skriv inn riktig risikofri rente under Avkastningskrav.`);
   if (!Number.isFinite(r.perShare)) add('bad', 'Verdien kan ikke regnes ut. Vanlige årsaker er manglende tall i regnskapet eller terminalvekst på nivå med avkastningskravet.');
   if (r.tvShare > 0.75) add('warn', `Terminalverdien er ${p1(r.tvShare)} av selskapsverdien. Verdien hviler mest på det som skjer etter prognosen.`);

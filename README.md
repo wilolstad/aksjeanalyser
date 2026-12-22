@@ -30,7 +30,9 @@ npm test
 |---|---|
 | Regnskap, ca. 4 år, og kurser | Yahoo Finance (uoffisielt, kan endres uten varsel) |
 | Eldre regnskap | SEC, for selskaper som rapporterer dit |
-| Risikofri rente | Yahoo (USD), Norges Bank, ESB, Riksbanken |
+| Risikofri rente | Tiårs statsrente i valutaen regnskapet føres i: Yahoo (USD), Norges Bank, Bundesbank, Riksbanken, OECD (GBP, JPY, CHF, CAD, AUD m.fl.) |
+
+Listen over SEC-selskaper ligger i `worker/src/sec-tickers.js` og oppdateres med `npm run tickers`.
 
 SEC-årene brukes bare når omsetningen stemmer med Yahoo i årene begge har.
 
@@ -56,6 +58,10 @@ Du trenger en gratis Cloudflare-konto. Kjør kommandoene i mappen `worker`.
    npx wrangler secret put SESSION_SECRET
    ```
 5. Velg **Settings → Pages → Source: GitHub Actions** i repoet, og legg til variabelen `PUBLISER` med verdien `ja` under **Settings → Secrets and variables → Actions → Variables**.
-6. Sett serveradressen i `site/js/config.js` og last opp endringen. Da publiseres siden.
+6. Sett serveradressen i `site/js/config.js` og i `connect-src` i `site/index.html`, og last opp endringen. Da publiseres siden.
+
+**Hvor du redigerer:** GitHub Pages-siden er bare til lesing. «Logg inn» tar deg til serverens egen adresse, og der logger du inn og redigerer. Grunnen er at alle GitHub Pages-sidene til en konto deler lagring i nettleseren, så en feil i en annen side kunne ellers lest innloggingen.
+
+**Logge ut alle enheter:** kjør `openssl rand -hex 32 | npx wrangler secret put SESSION_SECRET` på nytt.
 
 Bytter du reponavn eller konto, må `SITE_URL` og `OWNER_ID` i `wrangler.toml` endres.

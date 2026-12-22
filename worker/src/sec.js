@@ -1,5 +1,6 @@
 // Eldre regnskapsår fra SEC. Henter ett og ett begrep, fordi hele selskapsfilen er for tung for gratis Workers.
 import { fiscalYear, finishYear, SourceError } from './yahoo.js';
+import { TICKERS } from './sec-tickers.js';
 
 const CONCEPTS = {
   'us-gaap': {
@@ -30,19 +31,22 @@ const CONCEPTS = {
 };
 
 const get = (url, env, ttl) => fetch(url, {
-  headers: { 'User-Agent': env.SEC_USER_AGENT || 'aksjeanalyser/1.0' }, signal: AbortSignal.timeout(15000), cf: { cacheTtl: ttl, cacheEverything: true },
+  headers: { 'User-Agent': env.SEC_USER_AGENT || 'aksjeanalyser/1.0' }, signal: AbortSignal.timeout(15000), cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '404': ttl, '400-403': 0, '405-599': 0 } },
 });
 
 const norm = (s) => s.toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().split(/\s+/)[0];
 
-// Tekstsøk i stedet for JSON.parse: filen er stor, og Workers har lite prosessortid.
-export function findCik(text, ticker, name) {
+// Listen har én linje per selskap: TICKER|CIK|FØRSTE ORD I NAVNET. Den ligger fast i koden (npm run tickers),
+// fordi SEC ofte avviser nedlasting av den fra delte skyadresser.
+export const tickerList = (json) => Object.values(json).map((x) => `${x.ticker.toUpperCase()}|${x.cik_str}|${norm(x.title)}`).join('\n');
+
+export function findCik(list, ticker, name) {
   const [base, suffix] = ticker.toUpperCase().split('.');
-  const m = text.match(new RegExp(`\\{[^{}]*"ticker":"${base.replace(/[^A-Z0-9-]/g, '')}"[^{}]*\\}`));
-  if (!m) return null;
-  const hit = JSON.parse(m[0]);
-  if (suffix && norm(hit.title) !== norm(name || '')) return null;
-  return String(hit.cik_str).padStart(10, '0');
+  const text = `\n${list}\n`, at = text.indexOf(`\n${base}|`);
+  if (at < 0) return null;
+  const [, cik, title] = text.slice(at + 1, text.indexOf('\n', at + 1)).split('|');
+  if (suffix && title !== norm(name || '')) return null;
+  return cik.padStart(10, '0');
 }
 
 export function annualValues(json, currency) {
@@ -58,10 +62,9 @@ export function annualValues(json, currency) {
   return Object.values(best).map((x) => ({ end: x.end, v: x.val }));
 }
 
-export async function history(ticker, name, currency, env) {
-  const tk = await get('https://www.sec.gov/files/company_tickers.json', env, 86400);
-  if (!tk.ok) throw new SourceError(`SEC svarte med feil ${tk.status}.`);
-  const cik = findCik(await tk.text(), ticker, name);
+export async function history(ticker, name, currency, env, tickers = TICKERS) {
+  if (!tickers) throw new SourceError('Selskapslisten fra SEC mangler.', 503);
+  const cik = findCik(tickers, ticker, name);
   if (!cik) return { years: {} };
   for (const tax of currency === 'USD' ? ['us-gaap', 'ifrs-full'] : ['ifrs-full', 'us-gaap']) {
     const years = {};
