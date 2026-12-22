@@ -1,0 +1,10 @@
+{
+  "name": "aksjeanalyser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --disable-warning=ExperimentalWarning scripts/dev-server.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "engines": { "node": ">=22.13" }
+}

@@ -1,0 +1,12 @@
+name = "aksjeanalyser"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+[vars]
+SITE_URL = "https://wilolstad.github.io/aksjeanalyser/"
+OWNER_ID = "130971629" # GitHub-kontoen wilolstad
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aksjeanalyser"
+database_id = "FYLL_INN"
